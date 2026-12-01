@@ -72,6 +72,10 @@ export default function kbExtension(pi) {
     const snapshot = validateSnapshot(exported);
     pi.sendMessage(createInsertion(snapshot), { triggerTurn: false });
     updateStatus(ctx);
+    if (snapshot.ignored_sections?.length) {
+      ctx.ui.notify(`KB「${snapshot.name}」から除外したセクション（ignore-sections.txt）: ${snapshot.ignored_sections.join(" / ")}`, "info");
+    }
+    for (const warning of snapshot.warnings ?? []) ctx.ui.notify(`KB: ${warning}`, "warning");
     return snapshot;
   };
 

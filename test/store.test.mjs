@@ -10,7 +10,7 @@ import kbExtension, { AUTOLOAD_FLAG } from "../index.mjs";
 const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
 
 /** A store repository like pepabo-kb-store: NAME/info.json, dev.txt and decrypted plaintext per blob. */
-function makeStore() {
+function makeStore({ ignore } = {}) {
   const root = mkdtempSync(join(tmpdir(), "pi-kb-store-"));
   const work = join(root, "work");
   const write = (path, text) => { mkdirSync(join(work, path, ".."), { recursive: true }); writeFileSync(join(work, path), text); };
@@ -22,6 +22,15 @@ function makeStore() {
   write("octane/decrypt/latest/01-a/raw.txt", "RAW A with conversation\n");
   write("octane/decrypt/latest/01-a/knowledge.txt", "KNOWLEDGE A\n");
   write("octane/decrypt/latest/02-b/raw.txt", "RAW B\n");
+  if (ignore !== undefined) {
+    write("octane/info.json", JSON.stringify({
+      source_commit: "abcdef0123456789", branch: "main", windows: [{ name: "Billing" }, { name: "Pricing research (part 1)" }],
+      pack_manifest: { packs: [{ blob_ids: ["cmp_a"] }, { blob_ids: ["cmp_b"] }] },
+    }));
+    write("octane/decrypt/latest/manifest.json", JSON.stringify({ blobs: [
+      { directory: "01-a", blob_id: "cmp_a" }, { directory: "02-b", blob_id: "cmp_b" }] }));
+    write("octane/ignore-sections.txt", ignore);
+  }
   write("other/info.json", JSON.stringify({ branch: "main" }));
   git(work, "add", "-A");
   git(work, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "store");
@@ -60,6 +69,27 @@ test("reads the decrypted KB from the store with git, like kb export --decrypted
   await assert.rejects(exportDecrypted(config, "other"), /復号済みKBがありません/);
   await assert.rejects(exportDecrypted(config, "octane", { store: "nope" }), /nope/);
   assert.match(await listKbs(config), /^octane\tteam\tabcdef012345\tmain\t復号済み\nother\tteam\t未作成\tmain\t未復号$/);
+});
+
+test("leaves out the sections ignore-sections.txt names and reports them", async () => {
+  const { root, url } = makeStore({ ignore: "# research is not for sessions\nPricing research*\nRenamed section\n" });
+  const config = { path: "kb.json", stores: [{ name: "team", url }], cacheDir: join(root, "cache") };
+
+  const snapshot = await exportDecrypted(config, "octane");
+
+  assert.equal(snapshot.text, [
+    `## KB section 1/1: Billing\n> ${SCOPE_NOTE}\n\nKNOWLEDGE A\n\n## End of KB section 1/1`,
+    "## KB developer notes\n\nUse the KB first.",
+  ].join("\n\n") + "\n");
+  assert.deepEqual(snapshot.ignored_sections, ["Pricing research (part 1)"]);
+  assert.deepEqual(snapshot.warnings, ["ignore-sections.txt の「Renamed section」に一致するセクションがありません"]);
+});
+
+test("refuses to start when ignore-sections.txt leaves out every section", async () => {
+  const { root, url } = makeStore({ ignore: "*\n" });
+  const config = { path: "kb.json", stores: [{ name: "team", url }], cacheDir: join(root, "cache") };
+
+  await assert.rejects(exportDecrypted(config, "octane"), /すべてのセクション/);
 });
 
 test("pi --kb NAME loads the KB natively without the kb command", async (t) => {
