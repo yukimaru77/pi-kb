@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -17,10 +17,23 @@ export function agentDir() {
   return process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
 }
 
-/** The project's `.pi/kb.json` wins over the agent directory's; null when neither exists. */
+function* configPaths(cwd, dir) {
+  if (process.env.KB_CONFIG_FILE) {
+    yield resolve(cwd, process.env.KB_CONFIG_FILE);
+    return;
+  }
+  yield join(cwd, '.pi', CONFIG_NAME);
+  for (let root = resolve(cwd); ; root = dirname(root)) {
+    yield join(root, '.kb', 'config.json');
+    if (existsSync(join(root, '.git')) || dirname(root) === root) break;
+  }
+  yield join(dir, CONFIG_NAME);
+}
+
+/** Read store data only; never execute a checkout's kb script implicitly. */
 export function findConfig(cwd, dir = agentDir()) {
-  for (const path of [join(cwd, ".pi", CONFIG_NAME), join(dir, CONFIG_NAME)]) {
-    if (!existsSync(path)) continue;
+  for (const path of configPaths(cwd, dir)) {
+    if (!existsSync(path) && !process.env.KB_CONFIG_FILE) continue;
     let value;
     try { value = JSON.parse(readFileSync(path, "utf8")); } catch (error) { throw new Error(`${path} を読めません: ${error.message}`); }
     const stores = Array.isArray(value?.stores) ? value.stores : null;

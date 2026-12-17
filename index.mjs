@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { createHash } from 'node:crypto';
 import { ENTRY, MESSAGE, createInsertion, describeFailure, kbNames, selectionFromBranch, insertionsFromBranch, parseCommand, statusText, validateSnapshot } from "./core.mjs";
 import { CONFIG_NAME, agentDir, exportDecrypted, findConfig, listKbs } from "./store.mjs";
 
@@ -23,6 +24,19 @@ function noSourceMessage(cwd) {
 }
 
 export default function kbExtension(pi) {
+  // Share only the routing hint, never the session or transport identity.
+  pi.on('before_provider_request', ({ payload }, ctx) => {
+    if (process.env.PI_KB_CACHE === '0' || ctx.model?.api !== 'openai-codex-responses' || !payload?.prompt_cache_key) return;
+    const first = payload.input?.[0];
+    if (first?.role !== 'user') return;
+    const text = typeof first.content === 'string' ? first.content : first.content?.[0]?.text;
+    if (!text?.startsWith('[PI KB: ')) return;
+    const entry = ctx.sessionManager.getBranch().find(e => e.type === 'custom_message' && e.customType === MESSAGE);
+    if (!entry || entry.content !== text) return;
+    const key = createHash('sha256').update(JSON.stringify([ctx.model.provider, payload.model, text])).digest('hex');
+    return { ...payload, prompt_cache_key: key };
+  });
+
   let loading = false;
   let autoloadChecked = false;
   pi.registerFlag?.(AUTOLOAD_FLAG, {
