@@ -13,13 +13,17 @@
 
 置き場所は次の順に探し、最初に見つかった1つだけを使う。
 
-1. 起動したディレクトリの `.pi/kb.json`(プロジェクト用。例: `octane/.pi/kb.json`)
-2. Piの設定ディレクトリの `kb.json`(既定 `~/.pi/agent/kb.json`。`PI_CODING_AGENT_DIR` に従う)
+1. `KB_CONFIG_FILE`（指定時はこのファイルのみ。`/path/to/octane/kb octane pi` ではランチャーが設定）
+2. 起動したディレクトリの `.pi/kb.json`
+3. カレントからGitルートまでで最も近い `.kb/config.json`
+4. Piの設定ディレクトリの `kb.json`(既定 `~/.pi/agent/kb.json`。`PI_CODING_AGENT_DIR` に従う)
+
+Octaneのcheckout内では `pi --kb octane`、起動後は `/kb octane` が使える。別のディレクトリでは `KB_CONFIG_FILE=/path/to/octane/.kb/config.json pi --kb octane` でもよい。グローバルの `kb` は不要。
 
 `stores` の各要素は `name`・`url`(必須)と `branch`(省略時はリモートの既定ブランチ)。
 保存先は `~/.cache/pi-kb/` にbareで取得し、毎回fetchする(失敗時は前回取得分を使う)。`cacheDir` で変更できる。
 認証はgitの設定(credential helperやSSH鍵)に従う。
-どちらの `kb.json` も無い場合は、従来どおり kbコマンド([kb-repomap](https://github.com/yukimaru77/kb-repomap)) を使う
+設定ファイルが無い場合は、従来どおり kbコマンド([kb-repomap](https://github.com/yukimaru77/kb-repomap)) を使う
 (`PI_KB_COMMAND` で実行ファイルを指定可能)。
 モデルの種類は問わない。
 
@@ -50,6 +54,8 @@ kbコマンドがある環境では `kb 名前 pi [piの引数...]` でも同じ
 最初のセッションへ一度だけ行う（`kb 名前 pi` は環境変数 `PI_KB_AUTOLOAD` に `/kb` と同じ引数を入れて起動する）。
 同じKBを挿入済みの再開セッションには再挿入しない。KBを挿入したセッションは、下部ステータスに
 `📚 KB: 名前` と表示される。
+
+OpenAI CodexでKBが入力の先頭にある場合、プロバイダー・モデル・挿入本文から `prompt_cache_key` を生成する。別セッションでも同じキーを使えるが、ヒットは保証されない。セッションIDは変更しない。`PI_KB_CACHE=0` でPi標準の動作に戻せる。
 
 挿入されるメッセージは次の形(Piのcustom_message、`display: false`。モデルにはuserメッセージとして渡る)。
 
